@@ -1735,14 +1735,14 @@ window.addEventListener('DOMContentLoaded', event => {
     }
 
     // Hero name scroll dissolve — as the name exits the top of the page on scroll
-    // it fades, blurs and widens its letter-spacing, dissolving naturally like the
-    // home-section text does when it fades in.
+    // it fades, blurs and stretches horizontally, dissolving naturally like the
+    // home-section text. The spread uses transform: scaleX so the name never wraps.
     function setupHeroScrollFade() {
         const heroName = document.querySelector('.new-hero-letter');
         if (!heroName || prefersReducedMotion) return;
 
         const MAX_BLUR = 12;        // px
-        const MAX_TRACKING = 0.4;   // em
+        const MAX_SCALE = 0.4;      // horizontal stretch at full fade
 
         let nameTopDoc = 0;
         let nameHeight = 1;
@@ -1774,8 +1774,11 @@ window.addEventListener('DOMContentLoaded', event => {
             heroName.style.filter = progress > 0.001
                 ? 'blur(' + (progress * MAX_BLUR).toFixed(2) + 'px)'
                 : '';
-            heroName.style.letterSpacing = progress > 0.001
-                ? (progress * MAX_TRACKING).toFixed(3) + 'em'
+            // Horizontal spread via transform — no layout change, so the name can
+            // never wrap onto a second line. Stretches leftward from its right edge.
+            heroName.style.transformOrigin = 'right center';
+            heroName.style.transform = progress > 0.001
+                ? 'scaleX(' + (1 + progress * MAX_SCALE).toFixed(3) + ')'
                 : '';
         }
 
@@ -1793,8 +1796,9 @@ window.addEventListener('DOMContentLoaded', event => {
     }
 
     // Home section text scroll dissolve — per block, so the topmost line leaves
-    // (fades + blurs + widens its tracking + dissolves its frosted band) first,
-    // then the following blocks in order. Blocks already scrolled past are skipped.
+    // (fades + blurs + stretches horizontally + dissolves its frosted band) first,
+    // then the following blocks in order. The spread uses transform: scaleX, so it
+    // never reflows the text on any screen width.
     function setupHomeSectionFade() {
         const section = document.querySelector('.home-section-with-video-bg');
         if (!section || prefersReducedMotion) return;
@@ -1802,7 +1806,7 @@ window.addEventListener('DOMContentLoaded', event => {
         section.dataset.homeFadeBound = '1';
 
         const MAX_BLUR = 10;        // px
-        const MAX_TRACKING = 0.35;  // em
+        const MAX_SCALE = 0.45;     // horizontal stretch (scaleX) at full fade
 
         const items = [];
         let ticking = false;
@@ -1812,6 +1816,7 @@ window.addEventListener('DOMContentLoaded', event => {
             items.forEach(function (item) {
                 const r = item.el.getBoundingClientRect();
                 item.absTop = r.top + scrollY;
+                item.last = '';   // force a style refresh after re-measuring
             });
         }
 
@@ -1820,11 +1825,11 @@ window.addEventListener('DOMContentLoaded', event => {
             const header = section.querySelector('header');
             if (header) {
                 header.querySelectorAll('.home-video-note, #home-subtitle').forEach(function (el) {
-                    items.push({ el: el, base: el.id === 'home-subtitle' ? 0.06 : 0.05, entry: false, last: '' });
+                    items.push({ el: el, entry: false, last: '' });
                 });
             }
             section.querySelectorAll('#home-md > p, #home-md > h4').forEach(function (el) {
-                items.push({ el: el, base: el.tagName === 'H4' ? 0.05 : 0.04, entry: true, last: '' });
+                items.push({ el: el, entry: true, last: '' });
             });
             measure();
         }
@@ -1858,7 +1863,14 @@ window.addEventListener('DOMContentLoaded', event => {
                 el.style.filter = exitP > 0.02
                     ? 'blur(' + (exitP * MAX_BLUR).toFixed(2) + 'px)'
                     : '';
-                el.style.letterSpacing = (item.base + exitP * MAX_TRACKING).toFixed(3) + 'em';
+                // Horizontal spread via transform — never affects layout, so the
+                // text can never reflow. The block's box stays put; the rendered
+                // text stretches outward from the left edge and may overflow the
+                // screen edge, which is clipped.
+                el.style.transformOrigin = 'left center';
+                el.style.transform = exitP > 0.001
+                    ? 'scaleX(' + (1 + exitP * MAX_SCALE).toFixed(3) + ')'
+                    : '';
                 // Frosted band clears a little ahead of the text.
                 el.style.setProperty('--band-fade', Math.max(0, 1 - exitP * 1.15).toFixed(3));
             });
@@ -1877,6 +1889,73 @@ window.addEventListener('DOMContentLoaded', event => {
         update();
     }
 
+    // Collapsible railway news — show the first 4 items with a gradient fade,
+    // expand on click (or via the toggle button).
+    function setupRailwayTimelineCollapse() {
+        const collapse = document.getElementById('railwayTimelineCollapse');
+        const toggle = document.getElementById('railwayTimelineToggle');
+        if (!collapse || !toggle) return;
+        const list = collapse.querySelector('.railway-timeline');
+        if (!list) return;
+        const items = list.querySelectorAll('.timeline-item');
+        const SHOW = 4;
+        const PEEK = 44;   // px of the next item showing through the fade
+        const toggleText = toggle.querySelector('.timeline-toggle-text') || toggle;
+
+        if (items.length <= SHOW) {
+            toggle.style.display = 'none';
+            collapse.classList.remove('is-collapsed');
+            collapse.style.maxHeight = 'none';
+            return;
+        }
+
+        let collapsedH = 0;
+        let expanded = false;
+
+        function fullHeight() {
+            return list.scrollHeight;
+        }
+
+        function measure() {
+            const fourth = items[SHOW - 1];
+            collapsedH = fourth.offsetTop + fourth.offsetHeight + PEEK;
+            collapse.style.setProperty('--timeline-collapsed-h', collapsedH + 'px');
+            collapse.style.maxHeight = (expanded ? fullHeight() : collapsedH) + 'px';
+        }
+
+        function setExpanded(next) {
+            expanded = next;
+            if (expanded) {
+                collapse.classList.remove('is-collapsed');
+                collapse.style.maxHeight = fullHeight() + 'px';
+                toggle.setAttribute('aria-expanded', 'true');
+                if (toggleText) toggleText.textContent = '收起';
+            } else {
+                collapse.classList.add('is-collapsed');
+                collapse.style.maxHeight = collapsedH + 'px';
+                toggle.setAttribute('aria-expanded', 'false');
+                if (toggleText) toggleText.textContent = '展开全部';
+            }
+        }
+
+        // Snap to the measured collapsed height on load (no animation flash).
+        collapse.style.transition = 'none';
+        collapse.classList.add('is-collapsed');
+        measure();
+        void collapse.offsetHeight;
+        collapse.style.transition = '';
+
+        collapse.addEventListener('click', function () {
+            if (!expanded) setExpanded(true);
+        });
+        toggle.addEventListener('click', function (e) {
+            e.preventDefault();
+            setExpanded(!expanded);
+        });
+        window.addEventListener('resize', measure, { passive: true });
+        window.addEventListener('load', measure, { passive: true });
+    }
+
     // Initialize all effects
     setupScrollAnimation();
     // setupHomeSubtitleEffect(); // Disabled to test CSS hover
@@ -1884,5 +1963,6 @@ window.addEventListener('DOMContentLoaded', event => {
     setupTestHeroNameEffect();
     setupNewHeroNameEffect();
     setupHeroScrollFade();
+    setupRailwayTimelineCollapse();
 
 });

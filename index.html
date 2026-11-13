@@ -344,8 +344,21 @@
                 </header>
                 <div class="railway-quote-container">
                     <div class="railway-quote-text">
-                        <p class="timeline-header">news</p>
+                        <p class="timeline-header">News</p>
+                        <div class="timeline-collapse is-collapsed" id="railwayTimelineCollapse" style="max-height: 260px;">
                         <ul class="railway-timeline">
+                            <li class="timeline-item">
+                                <span class="timeline-date">2026.11.11</span>
+                                <span class="timeline-text">使用新客运车次代号的车票开始发售</span>
+                            </li>
+                            <li class="timeline-item">
+                                <span class="timeline-date">2026.10.16</span>
+                                <span class="timeline-text">国铁宣布调整客运车次编排规则： 高速X/G/T/K、动车动集D/S/C、普速Z/N/V/Y</span>
+                            </li>
+                            <li class="timeline-item">
+                                <span class="timeline-date">2026.7.1</span>
+                                <span class="timeline-text">青藏铁路全线开通二十年 累计运送旅客突破1亿人次</span>
+                            </li>
                             <li class="timeline-item">
                                 <span class="timeline-date">2026.4.8</span>
                                 <span class="timeline-text">武汉市开通普速环线列车 全程票价6元</span>
@@ -356,7 +369,7 @@
                             </li>
                             <li class="timeline-item">
                                 <span class="timeline-date">2026.2.2</span>
-                                <span class="timeline-text">CR450动车组试验考核里程过半</span>
+                                <span class="timeline-text">时速400km/h CR450动车组试验考核里程过半</span>
                             </li>
                             <li class="timeline-item">
                                 <span class="timeline-date">2025.12.30</span>
@@ -367,6 +380,11 @@
                                 <span class="timeline-text">合肥地铁6号线开通</span>
                             </li>
                         </ul>
+                        </div>
+                        <button type="button" class="timeline-toggle" id="railwayTimelineToggle" aria-expanded="false">
+                            <span class="timeline-toggle-text">展开全部</span>
+                            <span class="timeline-toggle-arrow" aria-hidden="true">▾</span>
+                        </button>
                     </div>
                     <div class="railway-quote-image" id="k8525-entrance">
                         <div class="k8525-entrance-card">
@@ -512,7 +530,7 @@
                             <canvas id="highSpeedChart"></canvas>
                         </div>
                     </div>
-                    <p style="font-size: 0.8rem; text-align: right; margin-top: 1rem; color: #ccc;">2026.5.1 里程数据来源 <a href="https://kelibiao.com/" target="_blank">火车wiki</a></p>
+                    <p style="font-size: 0.8rem; text-align: right; margin-top: 1rem; color: #ccc;">2026.10.1 里程数据来源 <a href="https://kelibiao.com/" target="_blank">火车wiki</a></p>
                 </div>
                 
                 <div id="railway-gallery" class="pswp-gallery railway-gallery"></div>
@@ -547,8 +565,14 @@
     </div>
 
     <!-- Footer-->
-    <footer class="bg-bottom text-center py-5">
+    <footer class="bg-bottom text-center">
         <div class="container px-5">
+            <div class="footer-qr">
+                <div class="footer-qr-frame">
+                    <img src="static/assets/img/xhs.jpg" alt="小红书账号二维码" loading="lazy">
+                </div>
+                <p class="footer-qr-label">小红书 · 扫码关注</p>
+            </div>
             <div class="text-white-50 small">
                 <div id="copyright-text" class="mb-2"></div>
                 <a id="github-link" href="https://github.com/senli1073">Github</a>
