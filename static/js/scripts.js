@@ -43,13 +43,90 @@ window.addEventListener('DOMContentLoaded', event => {
 
     // Dynamic navbar style change on scroll
     const scrollThreshold = 600; // pixels to scroll before changing style
-    
-    window.addEventListener('scroll', () => {
-        if (window.scrollY > scrollThreshold) {
-            mainNav.classList.add('scrolled');
-        } else {
-            mainNav.classList.remove('scrolled');
+
+    /* ------------------------------------------------------------------
+       导航胶囊分裂：滚动进度驱动
+       0 = 三个按钮紧贴、共享一颗整体胶囊；1 = 三个独立胶囊并留出间距。
+       · 进度映射以 #home 区块的结束位置为锚点：底边进入视口最后 16% 时才开始，
+         越过底边 34% 视口高时裂完，全程连续可逆；
+       · target 由滚动位置直接映射（可逆、可中途打断）；
+       · current 每帧按 NAV_MORPH_LERP 向 target 靠近，再做 smoothstep 缓动，
+         因此快速滚动不会跳变，反向滚动会自然往回走；
+       · 只写 CSS 变量 --nav-morph，由 CSS 连续插值间距 / 透明度 / 边框。
+       ------------------------------------------------------------------ */
+    const NAV_MORPH_FALLBACK_RANGE = 260; // 找不到 #home 时的兜底区间(px)
+    const NAV_MORPH_LERP = 0.14; // 插值系数：每帧向目标靠近 14%（越小越慢越柔）
+
+    const navMorphRange = { start: 0, end: NAV_MORPH_FALLBACK_RANGE };
+    const navMorphState = { target: 0, current: 0, frame: 0 };
+
+    // 以 home 区块结束位置为基准重算映射区间
+    function measureNavMorphRange() {
+        const home = document.getElementById('home');
+        const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+        if (!home || !vh) {
+            navMorphRange.start = 0;
+            navMorphRange.end = NAV_MORPH_FALLBACK_RANGE;
+            return;
         }
+        const bottom = home.getBoundingClientRect().bottom + (window.scrollY || window.pageYOffset || 0);
+        navMorphRange.start = bottom - vh * 0.16; // home 底边只剩 16% 视口高度时开始
+        navMorphRange.end = bottom + vh * 0.34;   // 底边越过视口底部 34% 时裂完
+    }
+
+    function navMorphProgress() {
+        const y = window.scrollY || window.pageYOffset || 0;
+        const span = navMorphRange.end - navMorphRange.start;
+        if (span <= 0) return y > navMorphRange.start ? 1 : 0;
+        return Math.min(1, Math.max(0, (y - navMorphRange.start) / span));
+    }
+
+    // smoothstep：两端放缓、中段加快，避免线性映射在起止处显得生硬
+    function navMorphEase(t) {
+        return t * t * (3 - 2 * t);
+    }
+
+    function paintNavMorph() {
+        navMorphState.current += (navMorphState.target - navMorphState.current) * NAV_MORPH_LERP;
+        if (Math.abs(navMorphState.target - navMorphState.current) < 0.001) {
+            navMorphState.current = navMorphState.target;
+        }
+        mainNav.style.setProperty('--nav-morph', navMorphEase(navMorphState.current).toFixed(4));
+
+        if (navMorphState.current === navMorphState.target) {
+            navMorphState.frame = 0;
+        } else {
+            navMorphState.frame = requestAnimationFrame(paintNavMorph);
+        }
+    }
+
+    function requestNavMorph() {
+        navMorphState.target = navMorphProgress();
+        if (!navMorphState.frame) {
+            navMorphState.frame = requestAnimationFrame(paintNavMorph);
+        }
+    }
+
+    // 首帧先按 home 区块量出区间，再直接对齐当前滚动位置
+    //（刷新时若已在页面中部，不播放一次形变）
+    measureNavMorphRange();
+    navMorphState.target = navMorphState.current = navMorphProgress();
+    mainNav.style.setProperty('--nav-morph', navMorphEase(navMorphState.current).toFixed(4));
+
+    window.addEventListener('scroll', () => {
+        mainNav.classList.toggle('scrolled', window.scrollY > scrollThreshold);
+        requestNavMorph();
+    }, { passive: true });
+
+    window.addEventListener('resize', () => {
+        measureNavMorphRange();
+        requestNavMorph();
+    });
+
+    // 字体 / 图片加载完成后 home 区块高度可能变化，重新量一次区间
+    window.addEventListener('load', () => {
+        measureNavMorphRange();
+        requestNavMorph();
     });
 
     // Avatar reveal: slide up and fade in as user scrolls down (reversible)
@@ -70,90 +147,156 @@ window.addEventListener('DOMContentLoaded', event => {
         });
     }
 
-    // Auto-collapse navbar after 3 seconds on mobile - with smooth animations
+    // Hover-to-expand collapsed nav + idle auto-collapse (5s without a nav button click)
     let navbarAutoCollapseTimer = null;
     let isAnimating = false;
-    
+    let pendingHoverCollapse = false;
+
     const navbarToggler = document.querySelector('.navbar-toggler');
     const navbarCollapse = document.querySelector('#navbarResponsive');
-    
-    if (navbarToggler && navbarCollapse) {
-        // Handle navbar toggle button click
+    const navbarEl = document.getElementById('mainNav');
+    const hoverCapable = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+    // Idle delay before the expanded menu folds itself away (ms)
+    const NAV_AUTO_COLLAPSE_DELAY = 5000;
+
+    // True only when the menu is in its compact / collapsed layout
+    function isNavbarCompact() {
+        if (!navbarToggler) return false;
+        return window.getComputedStyle(navbarToggler).display !== 'none';
+    }
+
+    // Function to clear auto-collapse timer
+    function clearAutoCollapseTimer() {
+        if (navbarAutoCollapseTimer) {
+            clearTimeout(navbarAutoCollapseTimer);
+            navbarAutoCollapseTimer = null;
+        }
+    }
+
+    // Function to collapse navbar with animation
+    function collapseNavbar() {
+        if (!navbarToggler || !navbarCollapse) return;
+        if (isAnimating) {
+            pendingHoverCollapse = true;
+            return;
+        }
+        if (!navbarCollapse.classList.contains('show')) return;
+
+        isAnimating = true;
+
+        const navLinks = navbarCollapse.querySelectorAll('.nav-link');
+
+        // Apply fade out animation to all links
+        navLinks.forEach((link, index) => {
+            setTimeout(() => {
+                link.style.animation = 'fadeOut 0.2s ease forwards';
+            }, index * 30);
+        });
+
+        // Collapse after animations complete using Bootstrap API
+        setTimeout(() => {
+            const bsCollapse = bootstrap.Collapse.getOrCreateInstance(navbarCollapse);
+            bsCollapse.hide();
+        }, 250);
+    }
+
+    // Open the compact menu (used by hover)
+    function expandNavbar() {
+        if (!navbarToggler || !navbarCollapse) return;
+        if (!isNavbarCompact()) return;
+        if (navbarCollapse.classList.contains('show')) return;
+        const bsCollapse = bootstrap.Collapse.getOrCreateInstance(navbarCollapse);
+        bsCollapse.show();
+    }
+
+    // (Re)start the 5s idle countdown whenever the menu is open
+    function scheduleAutoCollapse() {
+        clearAutoCollapseTimer();
+        if (!navbarCollapse || !navbarCollapse.classList.contains('show')) return;
+        navbarAutoCollapseTimer = setTimeout(collapseNavbar, NAV_AUTO_COLLAPSE_DELAY);
+    }
+
+    if (navbarToggler && navbarCollapse && navbarEl) {
+        // On hover-capable devices a click on an already-hover-opened menu should
+        // keep it open instead of toggling it shut — folding is handled by
+        // mouseleave and the 5s idle timer.
+        navbarToggler.addEventListener('click', function(e) {
+            if (!hoverCapable.matches || !isNavbarCompact()) return;
+            if (!navbarCollapse.classList.contains('show')) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            scheduleAutoCollapse();
+        }, true);
+
+        // Click still works everywhere — and is the only path on touch devices
         navbarToggler.addEventListener('click', function() {
-            // Check current state BEFORE Bootstrap processes the click
             const isExpanded = navbarCollapse.classList.contains('show');
-            
+            clearAutoCollapseTimer();
             if (!isExpanded) {
-                // Menu is opening - set auto-collapse timer
-                clearAutoCollapseTimer();
-                navbarAutoCollapseTimer = setTimeout(function() {
-                    collapseNavbar();
-                }, 3000);
-            } else {
-                // Menu is closing - clear auto-collapse timer
-                clearAutoCollapseTimer();
+                // Wait for Bootstrap to start opening, then arm the idle timer
+                setTimeout(scheduleAutoCollapse, 50);
             }
         });
-        
-        // Function to clear auto-collapse timer
-        function clearAutoCollapseTimer() {
-            if (navbarAutoCollapseTimer) {
-                clearTimeout(navbarAutoCollapseTimer);
-                navbarAutoCollapseTimer = null;
-            }
-        }
-        
-        // Function to collapse navbar with animation
-        function collapseNavbar() {
-            if (isAnimating) return;
-            if (!navbarCollapse.classList.contains('show')) return;
-            
-            isAnimating = true;
-            
-            const navLinks = navbarCollapse.querySelectorAll('.nav-link');
-            
-            // Apply fade out animation to all links
-            navLinks.forEach((link, index) => {
-                setTimeout(() => {
-                    link.style.animation = 'fadeOut 0.2s ease forwards';
-                }, index * 30);
+
+        // Hover-to-expand only where a real pointer + hover exists
+        if (hoverCapable.matches) {
+            // Hovering the collapsed "Menu" button opens it immediately
+            navbarToggler.addEventListener('mouseenter', function() {
+                if (!isNavbarCompact()) return;
+                expandNavbar();
+                scheduleAutoCollapse();
             });
-            
-            // Collapse after animations complete using Bootstrap API
-            setTimeout(() => {
-                const bsCollapse = bootstrap.Collapse.getOrCreateInstance(navbarCollapse);
-                bsCollapse.hide();
-            }, 250);
+
+            // Leaving the whole nav (button + expanded panel) folds it away
+            navbarEl.addEventListener('mouseleave', function() {
+                if (!isNavbarCompact()) return;
+                clearAutoCollapseTimer();
+                collapseNavbar();
+            });
         }
-        
+
+        // Any click on a nav-bar button keeps it open and restarts the 5s countdown
+        navbarCollapse.addEventListener('click', function(e) {
+            if (e.target.closest('.nav-link, button, a')) {
+                scheduleAutoCollapse();
+            }
+        });
+
         // Listen to Bootstrap collapse events for proper state management
         navbarCollapse.addEventListener('hide.bs.collapse', function() {
             isAnimating = true;
         });
-        
+
         navbarCollapse.addEventListener('hidden.bs.collapse', function() {
             isAnimating = false;
             clearAutoCollapseTimer();
-            
+
             // Clear animation styles
             const navLinks = navbarCollapse.querySelectorAll('.nav-link');
             navLinks.forEach(link => {
                 link.style.animation = '';
             });
         });
-        
+
         navbarCollapse.addEventListener('show.bs.collapse', function() {
             isAnimating = true;
         });
-        
+
         navbarCollapse.addEventListener('shown.bs.collapse', function() {
             isAnimating = false;
+            if (pendingHoverCollapse) {
+                pendingHoverCollapse = false;
+                collapseNavbar();
+            } else {
+                scheduleAutoCollapse();
+            }
         });
     }
 
     // Collapse responsive navbar when nav link is clicked
     const responsiveNavItems = [].slice.call(
-        document.querySelectorAll('#navbarResponsive .nav-link, #navbarResponsive button.nav-link')
+        document.querySelectorAll('#navbarResponsive .nav-link')
     );
     responsiveNavItems.map(function (responsiveNavItem) {
         responsiveNavItem.addEventListener('click', () => {
@@ -306,32 +449,39 @@ window.addEventListener('DOMContentLoaded', event => {
         setupHomeSectionFade();
     });
 
-    // Simple custom lightbox implementation
+    // Simple custom lightbox implementation（共享元素 FLIP 打开/关闭）
+    const LIGHTBOX_OPEN_MS = 460;
+    const LIGHTBOX_CLOSE_MS = 460;
+
     const lightbox = {
         items: [],
         currentIndex: 0,
         el: document.getElementById('lightbox'),
+        content: null,
         img: null,
         caption: null,
+        originEl: null,
+        raf: 0,
         touchStartX: 0,
         touchEndX: 0,
 
         init() {
             this.img = this.el.querySelector('.lightbox-img');
             this.caption = this.el.querySelector('.lightbox-caption');
-            
+            this.content = this.el.querySelector('.lightbox-content');
+
             // Close button
             this.el.querySelector('.lightbox-close').addEventListener('click', () => this.close());
-            
-            // Click outside to close
+
+            // Click outside to close（背景层覆盖全屏，点击会落在这层上）
             this.el.addEventListener('click', (e) => {
-                if (e.target === this.el) this.close();
+                if (e.target === this.el || e.target.classList.contains('lightbox-backdrop')) this.close();
             });
-            
+
             // Navigation
             document.getElementById('lightbox-prev').addEventListener('click', () => this.prev());
             document.getElementById('lightbox-next').addEventListener('click', () => this.next());
-            
+
             // Keyboard support
             document.addEventListener('keydown', (e) => {
                 if (!this.el.classList.contains('active')) return;
@@ -339,7 +489,7 @@ window.addEventListener('DOMContentLoaded', event => {
                 if (e.key === 'ArrowLeft') this.prev();
                 if (e.key === 'ArrowRight') this.next();
             });
-            
+
             // Mouse wheel support
             document.addEventListener('wheel', (e) => {
                 if (!this.el.classList.contains('active')) return;
@@ -350,22 +500,30 @@ window.addEventListener('DOMContentLoaded', event => {
                     this.prev();
                 }
             }, { passive: false });
-            
+
             // Touch gesture support
             this.el.addEventListener('touchstart', (e) => {
                 this.touchStartX = e.changedTouches[0].screenX;
             });
-            
+
             this.el.addEventListener('touchend', (e) => {
                 this.touchEndX = e.changedTouches[0].screenX;
                 this.handleSwipe();
+            });
+
+            // 窗口尺寸变化时，若灯箱开着就重新贴合图片
+            window.addEventListener('resize', () => {
+                if (!this.el.classList.contains('active') || this.raf) return;
+                const t = this.targetRect();
+                this.setBox(t.x, t.y, t.w, t.h, this.radiusToken());
+                this.placeCaption(t);
             });
         },
 
         handleSwipe() {
             const swipeThreshold = 50;
             const diff = this.touchStartX - this.touchEndX;
-            
+
             if (Math.abs(diff) > swipeThreshold) {
                 if (diff > 0) {
                     // Swipe left - next
@@ -377,44 +535,208 @@ window.addEventListener('DOMContentLoaded', event => {
             }
         },
 
-        open(items, index) {
+        // ---------- FLIP 几何 ----------
+
+        // 真实几何：缩略图（或被点元素）当前的视口矩形
+        rectOf(el) {
+            const r = el.getBoundingClientRect();
+            return { x: r.left, y: r.top, w: r.width, h: r.height };
+        },
+
+        // 末帧矩形：按图片原始宽高比，适配 95vw / 90vh 并居中，不放大超过原始尺寸
+        targetRect() {
+            const item = this.items[this.currentIndex] || {};
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            let iw = Number(item.width) || 0;
+            let ih = Number(item.height) || 0;
+            if (!iw || !ih) {
+                iw = this.img.naturalWidth || vw;
+                ih = this.img.naturalHeight || vh * 0.6;
+            }
+            const maxW = vw * 0.95;
+            const maxH = vh * 0.84;
+            let w = Math.min(iw, maxW);
+            let h = w * ih / iw;
+            if (h > maxH) {
+                h = maxH;
+                w = h * iw / ih;
+            }
+            return { x: (vw - w) / 2, y: (vh - h) / 2, w: w, h: h };
+        },
+
+        // 取缩略图自身的圆角，作为放大动画的起点圆角
+        radiusOf(el) {
+            if (!el) return 0;
+            const v = parseFloat(getComputedStyle(el).borderTopLeftRadius);
+            return Number.isFinite(v) ? v : 0;
+        },
+
+        radiusToken() {
+            const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--radius'));
+            return Number.isFinite(v) ? v : 24;
+        },
+
+        setBox(x, y, w, h, r) {
+            const s = this.content.style;
+            s.left = x + 'px';
+            s.top = y + 'px';
+            s.width = w + 'px';
+            s.height = h + 'px';
+            s.borderRadius = r + 'px';
+        },
+
+        // 说明文字优先放在图片下方；放不下时（窄屏 / 竖图）再回到图片内部的底部
+        placeCaption(t) {
+            const vh = window.innerHeight;
+            const c = this.caption;
+            if (!c) return;
+            if (t.y + t.h + 64 <= vh) {
+                c.style.top = (t.y + t.h + 14) + 'px';
+                c.style.bottom = 'auto';
+            } else {
+                c.style.top = 'auto';
+                c.style.bottom = '24px';
+            }
+        },
+
+        cancelMorph() {
+            if (this.raf) {
+                cancelAnimationFrame(this.raf);
+                this.raf = 0;
+            }
+        },
+
+        // 逐帧插值 left/top/width/height/border-radius（easeOutExpo，先快后慢，收尾无停顿）
+        morph(from, to, fromRadius, toRadius, duration, done) {
+            this.cancelMorph();
+            const t0 = performance.now();
+            const step = (now) => {
+                const p = Math.min(1, (now - t0) / duration);
+                const e = p === 1 ? 1 : 1 - Math.pow(2, -10 * p);
+                const x = from.x + (to.x - from.x) * e;
+                const y = from.y + (to.y - from.y) * e;
+                const w = from.w + (to.w - from.w) * e;
+                const h = from.h + (to.h - from.h) * e;
+                const r = fromRadius + (toRadius - fromRadius) * e;
+                this.setBox(x, y, w, h, r);
+                if (p < 1) {
+                    this.raf = requestAnimationFrame(step);
+                } else {
+                    this.raf = 0;
+                    if (done) done();
+                }
+            };
+            this.raf = requestAnimationFrame(step);
+        },
+
+        // 按当前图片的 src 找回它对应的缩略图（切换过图片后关闭也能回到正确位置）
+        findThumb(item) {
+            if (!item) return null;
+            const abs = new URL(item.src, window.location.href).href;
+            const imgs = document.querySelectorAll('#railway-gallery img, #plants-gallery img, #sciviz-gallery img');
+            for (let i = 0; i < imgs.length; i++) {
+                const im = imgs[i];
+                if (im.currentSrc === abs || im.src === abs || im.getAttribute('src') === item.src) {
+                    return im.closest('.pswp-image') || im;
+                }
+            }
+            return null;
+        },
+
+        // ---------- 打开 / 关闭 ----------
+
+        open(items, index, originEl) {
             this.items = items;
             this.currentIndex = index;
-            this.show();
-            
-            // Show lightbox first (display: flex)
+            this.originEl = originEl || null;
+            this.cancelMorph();
+
+            this.show(true);
+
             this.el.style.display = 'flex';
-            
-            // Then trigger fade in animation
-            setTimeout(() => {
-                this.el.classList.add('active');
-            }, 10);
-            
-            // Prevent body scroll
+            this.el.setAttribute('aria-hidden', 'false');
+
+            const target = this.targetRect();
+            const from = this.originEl ? this.rectOf(this.originEl) : {
+                x: target.x + target.w * 0.5,
+                y: target.y + target.h * 0.5,
+                w: Math.max(target.w * 0.001, 1),
+                h: Math.max(target.h * 0.001, 1)
+            };
+            const fromRadius = this.originEl ? this.radiusOf(this.originEl) : this.radiusToken();
+
+            this.placeCaption(target);
+
+            // 先把盒子放到起点，并强制一次重排，保证背景/文字的过渡从 0 开始而不是直接被跳过
+            this.setBox(from.x, from.y, from.w, from.h, fromRadius);
+            void this.el.offsetWidth;
+            this.el.classList.add('active');
+
             document.body.style.overflow = 'hidden';
+
+            this.morph(from, target, fromRadius, this.radiusToken(), LIGHTBOX_OPEN_MS);
         },
 
         close() {
-            // Trigger fade out animation
+            if (!this.el.classList.contains('active')) return;
+            this.cancelMorph();
+
+            const to = this.originRectForClose();
+            const from = {
+                x: parseFloat(this.content.style.left) || 0,
+                y: parseFloat(this.content.style.top) || 0,
+                w: parseFloat(this.content.style.width) || 0,
+                h: parseFloat(this.content.style.height) || 0
+            };
+            const fromRadius = parseFloat(this.content.style.borderRadius) || this.radiusToken();
+
             this.el.classList.remove('active');
-            
-            // Wait for fade out to complete, then hide
-            setTimeout(() => {
+            document.body.style.overflow = '';
+
+            const finish = () => {
                 this.el.style.display = 'none';
-                
-                // Restore body scroll
-                document.body.style.overflow = '';
-            }, 400);
+                this.el.setAttribute('aria-hidden', 'true');
+            };
+
+            if (!to) {
+                // 找不到缩略图（例如窗口尺寸变化后已滚走）时退化为淡出
+                setTimeout(finish, LIGHTBOX_CLOSE_MS);
+                return;
+            }
+
+            this.morph(from, to.rect, fromRadius, to.radius, LIGHTBOX_CLOSE_MS, finish);
         },
 
-        show() {
+        originRectForClose() {
             const item = this.items[this.currentIndex];
-            
-            // Direct image switch without fade animation
+            const thumb = this.findThumb(item);
+            const el = thumb || this.originEl;
+            if (!el || !el.isConnected) return null;
+            const rect = this.rectOf(el);
+            if (!rect.w || !rect.h) return null;
+            return { rect: rect, radius: this.radiusOf(el) };
+        },
+
+        // ---------- 图片内容 ----------
+
+        show(initial) {
+            const item = this.items[this.currentIndex];
+            if (!item) return;
+
             this.img.src = item.src;
             this.img.alt = item.title || '';
             this.caption.textContent = item.title || '';
             this.caption.textContent += ` (${this.currentIndex + 1}/${this.items.length})`;
+
+            // 左右切换只换图与盒子尺寸，不重播整套放大动画
+            // 左右切换只换图与盒子尺寸，不重播整套放大动画
+            if (!initial) {
+                this.cancelMorph();
+                const t = this.targetRect();
+                this.setBox(t.x, t.y, t.w, t.h, this.radiusToken());
+                this.placeCaption(t);
+            }
         },
 
         next() {
@@ -477,7 +799,7 @@ window.addEventListener('DOMContentLoaded', event => {
                             a.className = 'pswp-image sciviz-first-item gallery-entrance-anim';
                             a.style.display = 'block';
                             a.style.width = '100%';
-                            a.style.borderRadius = '12px';
+                            a.style.borderRadius = 'var(--radius, 24px)';
                             a.style.overflow = 'hidden';
                             a.style.cursor = 'pointer';
                             a.style.marginBottom = '20px';
@@ -505,7 +827,7 @@ window.addEventListener('DOMContentLoaded', event => {
                             
                             a.addEventListener('click', (e) => {
                                 e.preventDefault();
-                                lightbox.open(sortedItems, 0);
+                                lightbox.open(sortedItems, 0, a);
                             });
                             
                             firstContainer.appendChild(a);
@@ -521,7 +843,7 @@ window.addEventListener('DOMContentLoaded', event => {
                             a.className = 'pswp-image sciviz-first-item gallery-entrance-anim';
                             a.style.display = 'block';
                             a.style.width = '100%';
-                            a.style.borderRadius = '12px';
+                            a.style.borderRadius = 'var(--radius, 24px)';
                             a.style.overflow = 'hidden';
                             a.style.cursor = 'pointer';
                             a.style.marginBottom = '20px';
@@ -549,7 +871,7 @@ window.addEventListener('DOMContentLoaded', event => {
                             
                             a.addEventListener('click', (e) => {
                                 e.preventDefault();
-                                lightbox.open(sortedItems, 1);
+                                lightbox.open(sortedItems, 1, a);
                             });
                             
                             secondContainer.appendChild(a);
@@ -572,7 +894,7 @@ window.addEventListener('DOMContentLoaded', event => {
                     
                     a.style.display = 'inline-block';
                     a.style.overflow = 'hidden';
-                    a.style.borderRadius = '8px';
+                    a.style.borderRadius = 'var(--radius, 24px)';
                     a.style.cursor = 'pointer';
                     
                     // Only set explicit dimensions for Plants gallery
@@ -606,7 +928,7 @@ window.addEventListener('DOMContentLoaded', event => {
                     // Click handler - adjust index for sciviz
                     a.addEventListener('click', (e) => {
                         e.preventDefault();
-                        lightbox.open(sortedItems, idx);
+                        lightbox.open(sortedItems, idx, a);
                     });
                     
                     galleryEl.appendChild(a);
@@ -666,48 +988,6 @@ window.addEventListener('DOMContentLoaded', event => {
     
     earlyTriggerElements.forEach(element => {
         earlyObserver.observe(element);
-    });
-
-    // 暗黑模式切换功能
-    const themeToggle = document.getElementById('theme-toggle');
-    const htmlElement = document.documentElement;
-
-    // 检查本地存储中的主题设置
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme) {
-        htmlElement.setAttribute('data-theme', savedTheme);
-        updateThemeIcon(savedTheme);
-    }
-
-    // 切换主题
-    if (themeToggle) {
-        themeToggle.addEventListener('click', () => {
-            const currentTheme = htmlElement.getAttribute('data-theme');
-            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-            
-            htmlElement.setAttribute('data-theme', newTheme);
-            localStorage.setItem('theme', newTheme);
-            updateThemeIcon(newTheme);
-        });
-    }
-
-    // 更新主题图标
-    function updateThemeIcon(theme) {
-        if (themeToggle) {
-            const icon = themeToggle.querySelector('i');
-            if (icon) {
-                icon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon';
-            }
-        }
-    }
-
-    // 监听系统主题变化
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-        if (!localStorage.getItem('theme')) {
-            const newTheme = e.matches ? 'dark' : 'light';
-            htmlElement.setAttribute('data-theme', newTheme);
-            updateThemeIcon(newTheme);
-        }
     });
 
     // Top section mouse follow blur effect
@@ -1176,7 +1456,7 @@ window.addEventListener('DOMContentLoaded', event => {
         
         // Configuration
         const config = {
-            defaultWeight: 300,
+            defaultWeight: 100, // 起始字重取最细（变量字轴 wght 下限 300，100 即最细渲染）
             defaultWidth: 100,
             maxWeight: 900,
             maxWidth: 150,
@@ -1516,19 +1796,30 @@ window.addEventListener('DOMContentLoaded', event => {
         
         // Force split text into individual letters
         console.log('Forcing split of new text into letters');
-        const text = heroName.textContent;
+        // innerText 会保留标记里的 <br> 换行（textContent 会丢掉），
+        // 因此「LUO」与「RUIHAO」能各自成行，同时仍是逐字母 span
+        const text = heroName.innerText || heroName.textContent;
         console.log('New hero name text:', text);
         heroName.innerHTML = '';
-        
-        for (let i = 0; i < text.length; i++) {
-            const char = text[i];
-            const span = document.createElement('span');
-            span.className = 'new-hero-letter-span';
-            span.textContent = char;
-            span.tabIndex = 0;
-            heroName.appendChild(span);
-            console.log('Created new letter span:', char);
-        }
+
+        // 按词分行：第一行只放第一个词，其余词另起一行（词间用 <br> 断行，
+        // 仍然是逐个字母的 span，class / tabIndex / 事件绑定完全不变）
+        const words = text.trim().split(/\s+/).filter(Boolean);
+
+        words.forEach((word, wordIndex) => {
+            if (wordIndex > 0) {
+                heroName.appendChild(document.createElement('br'));
+            }
+            for (let i = 0; i < word.length; i++) {
+                const char = word[i];
+                const span = document.createElement('span');
+                span.className = 'new-hero-letter-span';
+                span.textContent = char;
+                span.tabIndex = 0;
+                heroName.appendChild(span);
+                console.log('Created new letter span:', char);
+            }
+        });
         
         let letters = document.querySelectorAll('.new-hero-letter-span');
         console.log('New letters after splitting:', letters.length);
@@ -1544,7 +1835,7 @@ window.addEventListener('DOMContentLoaded', event => {
         
         // Configuration
         const config = {
-            defaultWeight: 100,
+            defaultWeight: 100, // 起始字重取最细（变量字轴 wght 下限 300，100 即最细渲染）
             defaultWidth: 87.5,
             maxWeight: 800,
             maxWidth: 150,

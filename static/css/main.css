@@ -30,6 +30,35 @@ body {
     --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     --font-mono: ui-monospace, 'JetBrains Mono', 'IBM Plex Mono', Menlo, monospace;
 
+    /* 圆角规范：gallery 图片当前实际渲染圆角 8px（.pswp-image 的 3px 被 scripts.js 内联 8px 覆盖）为基准，
+       全站统一取其 3 倍（24px）。JS 内联值已一并改为 var(--radius)。 */
+    --radius-gallery: 8px;
+    --radius: calc(var(--radius-gallery) * 3);   /* 24px */
+    --radius-inner: calc(var(--radius) - 1px);   /* 23px，仅用于嵌套内角（如卡片头图） */
+
+    /* 导航栏字体规范：所有断点（含窄屏折叠菜单）共用同一组值 */
+    --nav-font-size: 0.75rem;            /* 12px（较上一轮 13px 再降一档；大写 + 复字距下仍清晰，且 992px 断点最挤时也放得下） */
+    --nav-toggler-font-size: 0.875rem;   /* 14px（较上一轮 15px 同步降一档，与导航同比例） */
+    --nav-font-weight: 400;              /* 正常字重（撤掉上一轮的 300） */
+    --nav-letter-spacing: 0.06em;
+
+    /* 导航胶囊分裂参数：间距与形变全部由 --nav-morph（0→1）连续插值，
+       0 = 三个按钮紧贴、共享一颗整体胶囊；1 = 三个独立胶囊并留出间距 */
+    --nav-split-gap: 0.75rem;            /* 完全分裂后每个按钮之间多出的间距 */
+
+    /* 导航胶囊玻璃令牌：浅黑色模糊（暗色半透明 + 背景模糊）。
+       整体胶囊与单按钮胶囊共用同一组值，保证滚动前后视觉同源。 */
+    --nav-glass-bg: rgba(12, 12, 14, 0.46);
+    --nav-glass-bg-hover: rgba(34, 34, 39, 0.58);
+    --nav-glass-border: rgba(255, 255, 255, 0.14);
+    --nav-glass-blur: 14px;
+
+    /* gallery 标题浮层：复用上面同一组玻璃令牌，只补充“离底边距离”和“浮起阴影”。
+       偏移 0.625rem = 10px ≈ 24px 图片圆角的 0.4 倍，既躲开圆角切线，
+       又能在 2 列小图（约 180px 宽）里留出可见缝隙而不挤压文字。 */
+    --caption-offset: 0.625rem;
+    --caption-shadow: 0 10px 24px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
     /* z-index scale */
     --z-content: 1;
     --z-elevated: 10;
@@ -94,109 +123,131 @@ body {
     z-index: var(--z-nav) !important;
     padding: 0.25rem 0 !important;
     min-height: auto !important;
-    transition: background-color 0.3s ease;
     box-shadow: none !important;
+    /* 滚动进度 0 → 1（scripts.js 按滚动位置写入，可逆、可中途打断）：
+       0 = 三个按钮共享一个整体胶囊，1 = 每个按钮各自一个胶囊 */
+    --nav-morph: 0;
 }
 
 /* Dynamic navbar styles */
 .header.scrolled {
-    background-color: rgba(255, 255, 255, 0) !important;
+    background-color: rgba(0, 0, 0, 0) !important;
     box-shadow: none !important;
 }
 
-/* Enhanced Glass Effect for Chromium-based browsers */
-.glass-effect-supported .header.scrolled .nav-link,
-.glass-effect-supported .header.scrolled .navbar-nav .nav-link {
+/* =====================================================================
+   导航胶囊（浅黑模糊）
+   --nav-morph 同时驱动两层背景：
+     .nav-links::before   整体胶囊   opacity = 1 - morph
+     .nav-link::after     单按钮胶囊 opacity = morph
+   两层共用 --nav-glass-* 令牌，边框 / 背景 / 圆角 / 模糊完全一致；
+   交叠区间透明度互补，过渡中不会出现亮度台阶或跳变。
+   ===================================================================== */
+
+.header .navbar-collapse {
     position: relative;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.188) 0%, rgba(255, 255, 255, 0.126) 100%) !important;
-    border: 1px solid rgba(255, 255, 255, 0.8) !important;
-    border-radius: 20px !important;
-    padding: 0.5rem 1rem !important;
-    margin: 0.2rem 0.25rem !important;
-    box-shadow: 
-        0 4px 12px rgba(0, 0, 0, 0.1),
-        inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
-    backdrop-filter: blur(8px) !important;
-    -webkit-backdrop-filter: blur(6px) !important;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
-    overflow: hidden;
-    color: #0d0d0d !important;
 }
 
-.glass-effect-supported .header.scrolled .nav-link::before,
-.glass-effect-supported .header.scrolled .navbar-nav .nav-link::before {
+/* 整体胶囊：滚动前包住三个文字按钮的单一背景块 */
+.header .navbar-nav.nav-links {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    /* 水滴分裂：按钮间距随 --nav-morph 从 0 连续增大到 --nav-split-gap，
+       整体胶囊同步淡出、三个单按钮胶囊同步淡入，因此读起来是一颗胶囊被逐渐分开 */
+    gap: calc(var(--nav-split-gap) * var(--nav-morph));
+    padding: 0.3rem;
+    transition: none;
+}
+
+.header .navbar-nav.nav-links::before,
+.header .nav-link::after {
     content: '';
     position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 255, 255, 0.3),
-        transparent
-    );
-    transition: left 0.5s ease;
+    inset: 0;
+    z-index: -1;
+    border-radius: var(--radius);
+    background: var(--nav-glass-bg);
+    border: 0.5px solid var(--nav-glass-border);
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur));
+    backdrop-filter: blur(var(--nav-glass-blur));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    pointer-events: none;
 }
 
-.glass-effect-supported .header.scrolled .nav-link:hover::before,
-.glass-effect-supported .header.scrolled .navbar-nav .nav-link:hover::before {
-    left: 100%;
+.header .navbar-nav.nav-links::before {
+    z-index: -2;
+    opacity: calc(1 - var(--nav-morph));
+    /* 分裂时整体胶囊同步收窄，视觉上像被两侧“拉断”的水滴 */
+    inset: 0 calc(0.25rem * var(--nav-morph));
 }
 
-/* For unsupported browsers, use original styles */
-.glass-effect-unsupported .header.scrolled .nav-link,
-.glass-effect-unsupported .header.scrolled .navbar-nav .nav-link {
-    background-color: rgba(255, 255, 255, 0.319) !important;
-    color: #0d0d0d !important;
-    border: 1px solid #ccc !important;
-    border-radius: 20px !important;
+/* 单按钮胶囊 */
+.header .nav-link {
+    position: relative;
+    isolation: isolate;
+    display: block;
+    color: #ffffff !important;
+    font-size: var(--nav-font-size);
+    font-weight: var(--nav-font-weight);
+    letter-spacing: var(--nav-letter-spacing);
+    text-transform: uppercase;
     padding: 0.5rem 1rem !important;
-    margin: 0.2rem 0.25rem !important;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1) !important;
-    backdrop-filter: blur(5px) !important;
-    transition: all 0.3s ease;
+    margin: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    /* 不能用 overflow: hidden：悬停放大时 ::after 胶囊需要越出按钮盒外 */
+    /* 悬停下沉：只做 transform，不参与滚动读数，也不会引起布局抖动 */
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
-/* Back to top button specific styles */
+/* 文字单独包一层，才能只放大文字而不改变整体胶囊 */
+.header .nav-link .nav-label {
+    display: inline-block;
+    transform-origin: center center;
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+    will-change: transform;
+}
+
+.header .nav-link::after {
+    opacity: var(--nav-morph);
+    /* 只过渡缩放；opacity 由滚动驱动，不能加过渡，否则会拖慢分裂 */
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+/* 图标按钮：回到顶部（圆形，固定在页面右下角，滚动后才出现） */
+.header .back-to-top-btn {
+    display: none !important;
+    position: fixed;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    top: auto;
+    width: 40px;
+    height: 40px;
+    padding: 0 !important;
+    margin: 0 !important;
+    z-index: var(--z-nav);
+    transform: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.875rem;
+}
+
+.header .back-to-top-btn::after {
+    border-radius: 50%;
+}
+
 .header.scrolled .back-to-top-btn {
-    border-radius: 50% !important;
-    width: 35px !important;  /* 40px * 0.875 = 35px */
-    height: 35px !important; /* 40px * 0.875 = 35px */
     display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    padding-left: 0rem !important;
-    font-size: 0.875rem !important; /* 1rem * 0.875 = 0.875rem */
 }
 
-.header.scrolled .back-to-top-btn i {
+.header .back-to-top-btn i {
     margin: 0 !important;
 }
 
 .header .navbar-brand {
     display: none;
-}
-
-.header .nav-link {
-    color: #ffffff !important;
-    font-size: 0.75rem;
-    transition: all 0.3s ease;
-}
-
-/* Hide back to top button in default state */
-.back-to-top-btn {
-    display: none !important;
-}
-
-/* Show back to top button only when scrolled */
-.header.scrolled .back-to-top-btn {
-    display: flex !important;
-}
-
-.header .nav-link:hover {
-    opacity: 0.8;
 }
 
 .header .navbar-nav .nav-link {
@@ -205,17 +256,22 @@ body {
 
 .navbar-toggler {
     color: #ffffff !important;
-    border-color: rgba(255, 255, 255, 0.682) !important;
-    backdrop-filter: blur(5px) !important;
-    background-color: rgba(255, 255, 255, 0.15) !important;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1) !important;
-    border-width: 1.5px !important;
+    border: 0.5px solid var(--nav-glass-border) !important;
+    border-radius: var(--radius) !important;
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur)) !important;
+    backdrop-filter: blur(var(--nav-glass-blur)) !important;
+    background-color: var(--nav-glass-bg) !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22) !important;
+    font-size: var(--nav-toggler-font-size);
+    font-weight: var(--nav-font-weight) !important;
+    letter-spacing: var(--nav-letter-spacing) !important;
+    text-transform: uppercase;
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
 .navbar-toggler:focus {
-    box-shadow: 0 0 0 0.25rem rgba(0, 0, 0, 0.25) !important;
-    border-color: rgba(0, 0, 0, 0.5) !important;
-    border-width: 1px !important;
+    box-shadow: 0 0 0 0.25rem rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.32) !important;
 }
 
 /* Navbar collapse animation for mobile - with smooth fade animations */
@@ -239,56 +295,105 @@ body {
     }
 }
 
-/* 强制电脑端 (大于 992px) 始终完全显示，解决自动隐藏的 Bug */
+/* 强制电脑端 (大于 992px) 始终完全显示，解决自动隐藏的 Bug
+   注意：这里不能再写 transform，否则会以 !important 覆盖悬停下沉/放大（上一版下沉“无效”的根因） */
 @media screen and (min-width: 992px) {
     .navbar-collapse .nav-link {
         opacity: 1 !important;
-        transform: translateY(0) !important;
         visibility: visible !important;
     }
 }
 
 /* =========================================
-   导航栏按钮的高级悬停 (Hover) 动画效果
+   导航居中 + 悬停反馈
+   居中只在桌面端成立：窄屏下 .navbar-collapse 是纵向面板，保持左对齐即可。
+   悬停全部使用 transform（下沉用 .nav-link 本身，放大用文字 span 与 ::after），
+   不写 --nav-morph / gap / inset / opacity，因此与滚动分裂互不干扰。
    ========================================= */
-
-/* 仅在电脑端（大于992px）添加悬停动画，防止手机端点击后动画卡住 */
 @media screen and (min-width: 992px) {
-    
-    /* 1. 覆盖原本代码中“只是文字变暗 (opacity: 0.8)”的旧效果 */
-    .header .nav-link:hover {
-        opacity: 1 !important; 
+
+    .header .navbar-collapse {
+        justify-content: center;
     }
 
-    /* 2. 页面处于顶部（未滚动/透明状态）时：
-       悬停时增加一点半透明白底、缩小 95%、向上平移 5px */
-    .header:not(.scrolled) .nav-link:hover,
-    .header:not(.scrolled) .navbar-nav .nav-link:hover {
-        background-color: rgba(255, 255, 255, 0) !important;
-        border-radius: 20px !important; /* 保持跟滚动后相同的圆角药丸形状 */
-        transform: translateY(5px) scale(1.05) !important;
+    .header .navbar-nav.nav-links {
+        margin: 0 !important;
     }
 
-    /* 3. 页面往下滚动后（白色半透明胶囊状态）时：
-       背景白色透明度减小(变实)、缩小 95%、向上平移 5px、加深阴影 */
-    .header.scrolled .nav-link:hover,
-    .header.scrolled .navbar-nav .nav-link:hover {
-        /* 原本是 0.542，现在悬停变成 0.92（透明度减小，颜色更偏实心白） */
-        background-color: rgba(255, 255, 255, 0.7) !important;
-        
-        /* 向上移动 5px，同时体积缩小到 95% */
-        transform: translateY(0px) scale(1.1) !important;
-        
-        /* 额外添加类似 Lightbox 按钮的底层阴影，配合上移效果，产生极强的“悬浮”立体感 */
-        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15) !important;
-        
-        /* 保证文字颜色仍然清晰 */
-        color: #0d0d0d !important;
+    /* 悬停只提亮胶囊底色 */
+    .header .nav-link:hover::after {
+        background: var(--nav-glass-bg-hover);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        /* 下沉：整个按钮（文字 + 单按钮胶囊）一起下移，整体胶囊不动 */
+        .header .nav-link:hover {
+            transform: translateY(3px);
+        }
+
+        .header .nav-link:active {
+            transform: translateY(5px);
+        }
+
+        /* 放大：文字与胶囊底片同帧、同幅度缩放（1.12 倍）。
+           滚动前胶囊不可见，因此观感上只有文字放大；滚动后两者一起放大。
+           缩放只作用于按钮内部，不改整体胶囊（.nav-links::before）尺寸。 */
+        .header .nav-link:hover .nav-label {
+            transform: scale(1.12);
+        }
+
+        .header .nav-link:hover::after {
+            transform: scale(1.12);
+        }
+
+        .navbar-toggler:hover {
+            transform: translateY(2px);
+        }
     }
 }
 
-@keyframes fadeIn {
-    from {
+/* =========================================
+   折叠模式（<992px）：整个展开面板充当“整体胶囊”，
+   单个按钮胶囊仍由 --nav-morph 控制，与桌面端行为一致
+   ========================================= */
+@media screen and (max-width: 991px) {
+
+    .header .navbar-collapse {
+        isolation: isolate;
+        margin-top: 0.5rem;
+        padding: 0.5rem;
+    }
+
+    .header .navbar-collapse::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+        border-radius: var(--radius);
+        background: var(--nav-glass-bg);
+        border: 0.5px solid var(--nav-glass-border);
+        -webkit-backdrop-filter: blur(var(--nav-glass-blur));
+        backdrop-filter: blur(var(--nav-glass-blur));
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        opacity: calc(1 - var(--nav-morph));
+        pointer-events: none;
+    }
+
+    .header .navbar-nav.nav-links {
+        flex-direction: column;
+        align-items: stretch;
+        /* 纵向同样随进度拉开间距，面板胶囊淡出时三点依次分离 */
+        gap: calc(0.4rem * var(--nav-morph));
+        padding: 0;
+    }
+
+    /* 面板已经提供整体背景，列表不再重复绘制 */
+    .header .navbar-nav.nav-links::before {
+        content: none;
+    }
+}
+
+@keyframes fadeIn {    from {
         opacity: 0;
         transform: translateY(-10px);
     }
@@ -391,7 +496,8 @@ body {
     z-index: 10;
     font-family: "TikTok Sans", sans-serif !important;
     font-size: 2rem;
-    font-variation-settings: "wdth" 150, "wght" 600;
+    /* 起始字重取最小值（原 600）：变量字轴 wght 下限 300，故 100 即最细渲染 */
+    font-variation-settings: "wdth" 150, "wght" 100;
     color: rgb(255, 255, 255);
     margin-top: 15rem;
     
@@ -405,7 +511,7 @@ body {
 .top-section .hero-name .hero-letter {
     display: inline-block;
     font-family: "TikTok Sans", sans-serif !important;
-    font-weight: 300;
+    font-weight: 100;
     font-stretch: 100%;
     transform: skew(-10deg);
     will-change: font-weight, font-stretch, transform;
@@ -449,7 +555,7 @@ body {
 .photo-container .container {
     background: rgba(255, 255, 255, 0.3);
     padding: 2rem;
-    border-radius: 16px;
+    border-radius: var(--radius);
     backdrop-filter: blur(40px);
     display: inline-block;
 }
@@ -477,7 +583,7 @@ body {
     margin: 1rem 0;
     padding: 0.2em 0.5em;
     border: none;
-    border-radius: 3px;
+    border-radius: var(--radius);
     background: rgb(255 255 255 / calc(0.01 * var(--band-fade, 1)));
     backdrop-filter: blur(calc(2px * var(--band-fade, 1))) saturate(1.15);
     -webkit-backdrop-filter: blur(calc(2px * var(--band-fade, 1))) saturate(1.15);
@@ -514,7 +620,7 @@ body {
 [data-theme="dark"] .photo-container .container {
     background: rgba(18, 18, 18, 0.3);
     padding: 2rem;
-    border-radius: 16px;
+    border-radius: var(--radius);
     backdrop-filter: blur(10px);
     display: inline-block;
 }
@@ -644,15 +750,16 @@ body {
     color: var(--text-primary) !important;
 }
 
-/* 暗黑模式下的导航栏样式 */
+/* 暗黑模式（站点唯一主题）下的导航栏样式 */
 [data-theme="dark"] .header .nav-link,
 [data-theme="dark"] .header .navbar-nav .nav-link {
     color: var(--text-primary) !important;
 }
 
-[data-theme="dark"] .header.scrolled .nav-link,
-[data-theme="dark"] .header.scrolled .navbar-nav .nav-link {
-    color: var(--text-primary) !important;
+/* 悬停提亮文字：特异性与上面的规则同级，写在后面即可生效 */
+[data-theme="dark"] .header .nav-link:hover,
+[data-theme="dark"] .header .navbar-nav .nav-link:hover {
+    color: #ffffff !important;
 }
 
 [data-theme="dark"] .header .navbar-brand {
@@ -854,7 +961,7 @@ section .main-body{
 #avatar img {
     height: max(130px,min(200px,calc(100vw/6)));
     box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
-    border-radius: 3px;
+    border-radius: var(--radius);
     border: 1px solid var(--border-color);
     margin-right: 2rem;
     margin-top: 1rem;
@@ -967,7 +1074,7 @@ footer.bg-bottom {
     height: 140px;
     padding: 8px;
     background: #fff;
-    border-radius: 18px;
+    border-radius: var(--radius);
     border: 1px solid var(--border-color);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
     overflow: hidden;
@@ -977,7 +1084,7 @@ footer.bg-bottom {
     width: 100%;
     height: 100%;
     object-fit: contain;
-    border-radius: 11px;
+    border-radius: var(--radius);
 }
 .footer-qr-label {
     margin: 0;
@@ -1009,7 +1116,7 @@ footer.bg-bottom {
 #sciviz-first-image .pswp-image.sciviz-first-item {
     display: block;
     width: 100%;
-    border-radius: 3px;
+    border-radius: var(--radius);
     overflow: hidden;
 }
 
@@ -1090,11 +1197,13 @@ footer.bg-bottom {
     margin-top: 0;
 }
 
+/* 与 .sciviz-workflow 共用同一套外观：1px 边框 + 135° 暗色渐变
+   （取值直接引用 workflow 用到的 --border-color / --bg-primary / --bg-tertiary / --radius，
+   不再保留原来的左侧 3px 蓝色色条；padding 与圆角不变，盒子尺寸不受影响） */
 .sciviz-tip {
-    background: var(--surface);
+    background: linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-tertiary) 100%);
     border: 1px solid var(--border-color);
-    border-left: 3px solid var(--accent-color);
-    border-radius: 3px;
+    border-radius: var(--radius);
     padding: 1rem 1.25rem;
 }
 
@@ -1123,25 +1232,44 @@ footer.bg-bottom {
     gap: 0.75rem;
 }
 
+/* 边框形状与背景与 .sciviz-workflow 一致；hover 的强调色改用独立伪元素叠加，
+   这样既保留原有的变色过渡，又不会把渐变背景整个替换掉 */
 .sciviz-link-card {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.15rem;
     padding: 1rem 1.15rem;
     border: 1px solid var(--border-color);
-    border-radius: 3px;
-    background: var(--surface);
+    border-radius: var(--radius);
+    background: linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-tertiary) 100%);
     text-decoration: none !important;
     color: var(--text-primary);
-    transition: border-color 0.25s ease, background 0.25s ease, transform 0.25s ease;
+    transition: border-color 0.25s ease, transform 0.25s ease;
     cursor: pointer;
+}
+
+.sciviz-link-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--accent-color);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
 }
 
 .sciviz-link-card:hover {
     border-color: var(--accent-color);
-    background: color-mix(in oklch, var(--accent-color) 6%, var(--surface));
     transform: translateY(-1px);
+}
+
+.sciviz-link-card:hover::after {
+    opacity: 0.07;
 }
 
 .link-card-icon {
@@ -1417,7 +1545,7 @@ footer.bg-bottom {
     color: var(--accent-color);
     background: transparent;
     border: 1px solid var(--border-color);
-    border-radius: 999px;
+    border-radius: var(--radius);
     cursor: pointer;
     transition: border-color 0.25s ease, background-color 0.25s ease;
 }
@@ -1446,7 +1574,7 @@ footer.bg-bottom {
     text-decoration: none;
     background: var(--surface, var(--bg-secondary));
     border: 1px solid var(--border-color);
-    border-radius: 3px;
+    border-radius: var(--radius);
     overflow: hidden;
     transition: all 0.3s ease;
     cursor: pointer;
@@ -1546,7 +1674,7 @@ footer.bg-bottom {
 
 .pswp-image {
     display: inline-block !important;
-    border-radius: 3px;
+    border-radius: var(--radius);
     overflow: hidden;
     border: 1px solid var(--border-color);
     transition: transform 0.3s ease;
@@ -1628,28 +1756,64 @@ footer.bg-bottom {
     transform-origin: center center;
 }
 
+/* Gallery 标题浮层
+   与 navbar 胶囊共用同一套语言：浅黑半透明（--nav-glass-bg）+ 背景模糊
+   （--nav-glass-blur）+ 0.5px 细白边（--nav-glass-border）+ var(--radius) 大圆角，
+   只是形态从「贴底整条横幅」改成「离底边留缝的独立胶囊」。
+   悬停时仍从下方滑入（transform），不改原来的显隐逻辑。 */
 .pswp-image .gallery-caption {
     position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: rgba(0, 0, 0, 0.4);
-    color: white;
+    left: var(--caption-offset);
+    right: var(--caption-offset);
+    bottom: var(--caption-offset);
+    z-index: 2;
+    border-radius: var(--radius);
+    background: var(--nav-glass-bg);
+    border: 0.5px solid var(--nav-glass-border);
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur));
+    backdrop-filter: blur(var(--nav-glass-blur));
+    box-shadow: var(--caption-shadow);
+    color: #fff;
     font-family: "Misans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-size: 0.9rem;
+    line-height: 1.35;
     text-align: center;
-    padding: 8px;
+    padding: 0.6rem 0.9rem;
     opacity: 0;
-    transform: translateY(100%);
-    transition: all 0.5s ease;
-      /* 2. 核心：添加背景模糊（毛玻璃效果） */
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px); /* 兼容 Safari 浏览器 */
+    /* 起点在图片底边之外：自身高度 + 底部偏移，滑入前完全不可见 */
+    transform: translateY(calc(100% + var(--caption-offset)));
+    /* 比原来更长的时长 + expo-out 缓动，末段减速明显，像被“吸”到位 */
+    transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1),
+                opacity 0.45s ease-out;
+    pointer-events: none;
 }
 
-.pswp-image:hover .gallery-caption {
+/* 只有真正有悬停能力的指针设备才触发，触摸设备点按后不会留下 sticky 状态 */
+@media (hover: hover) {
+    .pswp-image:hover .gallery-caption {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 键盘用户可以同样看到标题 */
+.pswp-image:focus-visible .gallery-caption {
     opacity: 1;
     transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pswp-image .gallery-caption {
+        transition-duration: 0.01ms;
+    }
+}
+
+/* 窄屏两列小图：略收字号与内边距，避免长标题把胶囊撑得过高 */
+@media (max-width: 480px) {
+    .pswp-image .gallery-caption {
+        font-size: 0.82rem;
+        padding: 0.45rem 0.65rem;
+    }
 }
 
 /* Railway Statistics */
@@ -1659,7 +1823,7 @@ footer.bg-bottom {
     margin-bottom: 3rem;
     padding: 2rem;
     background-color: #0a0a0a;
-    border-radius: 16px;
+    border-radius: var(--radius);
     box-shadow: 0 4px 12px var(--shadow-color);
     position: relative;
     overflow: hidden;
@@ -1679,7 +1843,7 @@ footer.bg-bottom {
         rgba(0, 0, 0, 0.7) 100%
     );
     z-index: 2;
-    border-radius: 16px;
+    border-radius: var(--radius);
     pointer-events: none;
 }
 
@@ -1771,36 +1935,8 @@ footer.bg-bottom {
 /* PhotoSwipe default styling */
 /* No longer needed - using custom lightbox instead */
 
-/* Lightbox navigation buttons - matching navbar style */
-.lightbox-nav button {
-    background-color: rgba(255, 255, 255, 0.489) !important;
-    color: rgb(67, 67, 67) !important;
-    border: 1px solid #ccc !important;
-    border-radius: 25px !important;
-    padding: 0rem 1rem !important;
-    margin: 0 0.25rem !important;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3) !important;
-    backdrop-filter: blur(5px) !important;
-    transition: all 0.3s ease;
-    font-size: 1.5rem !important;
-    font-weight: normal !important;
-}
-
-.lightbox-nav button:hover {
-    background-color: rgba(255, 255, 255, 0.7) !important;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4) !important;
-}
-
-.lightbox-nav button:active {
-    transform: translateY(0);
-}
-
-/* Lightbox image and caption transition */
-.lightbox-img,
-.lightbox-caption {
-    transition: opacity 0.2s ease;
-}
+/* Lightbox navigation buttons are styled with the site's glass tokens
+   in the .lightbox-close / .lightbox-nav button rule below. */
 
 /* Loading Overlay Styles */
 .loading-overlay {
@@ -1892,9 +2028,14 @@ footer.bg-bottom {
     text-align: right;
     margin-top: 22rem;
     margin-bottom: 1rem;
-    line-height: 1.1;
+    /* 两行排版（LUO / RUIHAO）：行高由 1.1 收紧到 0.95，
+       64px 字号下行距约 60.8px，仍大于字面高度，不会重叠或被裁切 */
+    line-height: 0.95;
     letter-spacing: 0;
     pointer-events: auto;
+    /* 起始字重取最小值：font-weight 100 兜底非可变字体；
+       变量字轴 wght 下限为 300，故 100 的实际渲染即最细。 */
+    font-weight: 100;
     font-variation-settings: 'wdth' 88, 'wght' 100;
     opacity: 0;
 }
@@ -1929,38 +2070,12 @@ footer.bg-bottom {
 }
 
 /* =========================================
-   增强玻璃态悬停效果 - 仅针对支持的浏览器
-   ========================================= */
-@media screen and (min-width: 992px) {
-    /* Enhanced glass hover effect for supported browsers */
-    .glass-effect-supported .header.scrolled .nav-link:hover,
-    .glass-effect-supported .header.scrolled .navbar-nav .nav-link:hover {
-        background: linear-gradient(135deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.5) 100%) !important;
-        transform: translateY(8px) scale(1.05) !important;
-        box-shadow: 
-            0 12px 24px rgba(0, 0, 0, 0.15),
-            inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
-        border-color: rgba(255, 255, 255, 0.9) !important;
-        color: #0d0d0d !important;
-    }
-    
-    /* For unsupported browsers, keep original styles */
-    .glass-effect-unsupported .header.scrolled .nav-link:hover,
-    .glass-effect-unsupported .header.scrolled .navbar-nav .nav-link:hover {
-        background-color: rgba(255, 255, 255, 0.227) !important;
-        transform: translateY(-3px) scale(0.95) !important;
-        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15) !important;
-        color: #0d0d0d !important;
-    }
-}
-
-/* =========================================
    科研绘图流程样式 — redesigned stepper
    ========================================= */
 .sciviz-workflow {
     margin: 2.5rem 0;
     padding: 2rem 1.5rem;
-    border-radius: 16px;
+    border-radius: var(--radius);
     background: linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-tertiary) 100%);
     border: 1px solid var(--border-color);
     box-shadow: 0 2px 12px var(--shadow-color);
@@ -2173,76 +2288,163 @@ footer.bg-bottom {
     display: none;
     position: fixed;
     z-index: var(--z-lightbox);
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    flex-direction: column;
+    inset: 0;
     justify-content: center;
     align-items: center;
-    transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-    transform: scale(0.95);
-    background: var(--lightbox-bg);
-    backdrop-filter: blur(25px);
-    -webkit-backdrop-filter: blur(15px);
 }
 
 .lightbox.active {
     display: flex;
-    opacity: 1;
-    transform: scale(1);
 }
 
-.lightbox-content { position: relative; max-width: 95%; max-height: 95%; }
-.lightbox-img { max-width: 100%; max-height: 90vh; object-fit: contain; }
+/* 背景：从完全透明（0 模糊）渐变为半透明黑 + 背景模糊。
+   过渡只作用于这一层，图片的几何动画由 JS 的 rAF 单独驱动，两者同时开始、同时结束。 */
+.lightbox-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: rgba(0, 0, 0, 0.3);
+    -webkit-backdrop-filter: blur(0px);
+    backdrop-filter: blur(0px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+                -webkit-backdrop-filter 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+                backdrop-filter 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
 
+.lightbox.active .lightbox-backdrop {
+    opacity: 1;
+    -webkit-backdrop-filter: blur(22px);
+    backdrop-filter: blur(22px);
+}
+
+/* 图片盒子：位置与尺寸完全由 JS 依据 FLIP 逐帧写入 left/top/width/height/border-radius。
+   盒子宽高比在动画结束时等于图片自身宽高比，因此 object-fit: cover 在整段动画里
+   既不会裁掉内容，也不会在最后一帧发生 contain/cover 的跳变。 */
+.lightbox-content {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    z-index: 1;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: transparent;
+    will-change: left, top, width, height, border-radius;
+    /* 保留「点图片不关闭、点图片外空白才关闭」的既有交互 */
+    pointer-events: auto;
+}
+
+.lightbox-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* 关闭 / 左右切换：沿用导航胶囊的玻璃令牌，圆形、半透明黑、背景模糊 */
+.lightbox-close,
+.lightbox-nav button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0.5px solid var(--nav-glass-border);
+    border-radius: 50%;
+    background: var(--nav-glass-bg);
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur));
+    backdrop-filter: blur(var(--nav-glass-blur));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.92);
+    cursor: pointer;
+    line-height: 1;
+    -webkit-appearance: none;
+    appearance: none;
+    transition: transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1),
+                background-color 0.18s ease,
+                color 0.18s ease;
+}
+
+.lightbox-close:hover,
+.lightbox-nav button:hover {
+    background: var(--nav-glass-bg-hover);
+    color: #ffffff;
+    transform: scale(1.06);
+}
+
+.lightbox-close:active,
+.lightbox-nav button:active {
+    transform: scale(0.98);
+}
+
+.lightbox-close:focus-visible,
+.lightbox-nav button:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+    outline-offset: 3px;
+}
+
+/* 关闭按钮：44px 直径（iOS 最小可点区），位置与改造前一致 */
 .lightbox-close {
     position: fixed;
     top: 20px;
     right: 40px;
-    font-size: 45px;
-    color: var(--lightbox-close-color);
-    cursor: pointer;
-    z-index: 10;
-    line-height: 1;
-    transition: all 0.3s ease;
-}
-
-.lightbox-close:hover {
-    color: var(--lightbox-close-hover);
-    transform: scale(1.1) translateY(-2px);
+    width: 44px;
+    height: 44px;
+    z-index: var(--z-lightbox);
+    font-size: 26px;
+    padding-bottom: 2px;
 }
 
 .lightbox-nav {
     position: absolute;
     top: 50%;
+    left: 0;
     width: 100%;
     display: flex;
     justify-content: space-between;
     padding: 0 30px;
     transform: translateY(-50%);
+    z-index: 2;
+    pointer-events: none;
 }
 
 .lightbox-nav button {
-    background: var(--lightbox-nav-bg);
-    border: none;
-    color: var(--lightbox-nav-color);
-    font-size: 30px;
-    cursor: pointer;
-    padding: 10px 15px;
+    width: 46px;
+    height: 46px;
+    font-size: 20px;
+    pointer-events: auto;
 }
 
-.lightbox-nav button:hover { background: var(--lightbox-nav-hover-bg); }
-
 .lightbox-caption {
-    border-radius: 10px;
-    border-color: aliceblue;
-    background-color: var(--lightbox-caption-bg);
-    color: var(--lightbox-caption-color);
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    z-index: 2;
+    max-width: min(88vw, 40rem);
+    padding: 0.5rem 0.9rem;
+    border-radius: var(--radius);
+    border: 0.5px solid var(--nav-glass-border);
+    background: var(--nav-glass-bg);
+    -webkit-backdrop-filter: blur(var(--nav-glass-blur));
+    backdrop-filter: blur(var(--nav-glass-blur));
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+    color: rgba(255, 255, 255, 0.92);
     text-align: center;
-    margin-top: 15px;
-    font-size: 16px;
+    font-size: 0.9rem;
+    line-height: 1.35;
+    opacity: 0;
+    transform: translate(-50%, 10px);
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.lightbox.active .lightbox-caption {
+    opacity: 1;
+    transform: translate(-50%, 0);
 }
 
 @media screen and (max-width: 768px) {
@@ -2250,6 +2452,16 @@ footer.bg-bottom {
         top: auto;
         bottom: 80px;
         transform: translateY(0);
+    }
+
+    .lightbox-close {
+        top: 16px;
+        right: 16px;
+    }
+
+    .lightbox-caption {
+        bottom: 18px;
+        font-size: 0.82rem;
     }
 }
 
@@ -2265,15 +2477,8 @@ footer.bg-bottom {
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* =========================================
-   Glass refinement — inner border + shadow for depth
-   ========================================= */
-.glass-effect-supported .header.scrolled .nav-link,
-.glass-effect-supported .header.scrolled .navbar-nav .nav-link {
-    border-color: var(--border-glass);
-}
-
 .k8525-entrance-card:hover {
     border: 1px solid var(--border-glass);
     box-shadow: var(--shadow-glass);
 }
+
