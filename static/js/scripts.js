@@ -447,6 +447,8 @@ window.addEventListener('DOMContentLoaded', event => {
         }
         // Per-block home section scroll dissolve (needs the loaded markdown blocks)
         setupHomeSectionFade();
+        // Terminal-style typing hover for the CATL link in the home timeline
+        setupCatlTerminalTyping();
     });
 
     // Simple custom lightbox implementation（共享元素 FLIP 打开/关闭）
@@ -2178,6 +2180,186 @@ window.addEventListener('DOMContentLoaded', event => {
 
         collect();
         update();
+    }
+
+    // ------------------------------------------------------------------
+    // 首页时间线 CATL 链接：终端式逐字打字 hover 动效
+    //   · 占位块 .catl-typer 的宽度 W（单位：字符格，1 格 = 字宽 + 字距）由
+    //     rAF 逐帧连续改写，所以后面的 ", Ningde" 被平滑推动；已显示字符数
+    //     恒为 clamp(floor(W) - 1, 0, 45)：W 每越过一个整数格才多露出一个字，
+    //     反向收回时同样按格递减，因此永远不会出现文字重叠或残影。
+    //   · 光标是绝对定位的白色方块，落在第 count 格（不参与布局）。
+    //   · 正向：光标格 0→1ch（160ms）→ 闪一次（灭 130ms、亮 140ms）→
+    //     逐字打出 45 个字符（760ms，约 17ms/字），总时长约 1.19s < 2s。
+    //   · 反向（mouseleave）：光标立即隐藏，W 在 330ms 内线性收回（更快），
+    //     途中重新移入会从当前 W 接着正向走；重复进入不会重复建节点或累加偏移。
+    //   · 窄屏（<992px，与导航折叠同一断点）与不支持 hover 的触屏设备不绑定。
+    // ------------------------------------------------------------------
+    function setupCatlTerminalTyping() {
+        const link = document.getElementById('home-catl-link');
+        if (!link || link.dataset.catlTerminal === '1') return;
+        const typer = link.querySelector('.catl-typer');
+        const typed = link.querySelector('.catl-typed');
+        const caret = link.querySelector('.catl-caret');
+        if (!typer || !typed || !caret) return;
+
+        const TEXT = ", the World's Largest EV Battery Manufacturer";
+        const N = TEXT.length;              // 45
+        if (!N) return;
+        link.dataset.catlTerminal = '1';
+
+        // 窄屏（<992px）与触屏/无 hover 设备不启用
+        const mq = window.matchMedia('(min-width: 992px) and (hover: hover) and (pointer: fine)');
+
+        const GROW_MS = 160;        // 光标格 0 → 1ch（把后文平滑推开一格）
+        const BLINK_OFF_MS = 130;   // 闪烁一次：亮 → 灭
+        const BLINK_ON_MS = 140;    //          灭 → 亮（亮起后立即开始打字）
+        const TYPE_MS = 760;        // 45 字逐字打完 ≈ 17ms/字
+        const RETRACT_MS = 330;     // 移开后整段收回（比正向更快）
+
+        let cellPx = 0;             // 一个字符格（字宽 + 字距）的像素宽度
+        let W = 0;                  // 占位宽度，单位：字符格
+        let phase = 'idle';         // idle | grow | blink-off | blink-on | typing | done | out
+        let phaseStart = 0;
+        let Wstart = 0;
+        let typingMs = 0;
+        let outMs = 0;
+        let rafId = 0;
+
+        function measureCell() {
+            // 用与正文同样的字体/字距量出「一个字符格」：10 个 0 的宽度 / 10
+            const probe = document.createElement('span');
+            probe.textContent = '0000000000';
+            probe.setAttribute('aria-hidden', 'true');
+            probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;white-space:pre;pointer-events:none;';
+            typer.appendChild(probe);
+            const w = probe.getBoundingClientRect().width;
+            probe.remove();
+            cellPx = w ? w / 10 : 0;
+            if (!cellPx) {
+                const cs = window.getComputedStyle(typed);
+                cellPx = (parseFloat(cs.fontSize) || 16) * 0.6 + (parseFloat(cs.letterSpacing) || 0);
+            }
+        }
+
+        function visibleCount() {
+            const c = Math.floor(W + 1e-6) - 1;
+            return c < 0 ? 0 : (c > N ? N : c);
+        }
+
+        function render() {
+            const c = visibleCount();
+            const s = TEXT.slice(0, c);
+            if (typed.textContent !== s) typed.textContent = s;
+            typer.style.width = (W * cellPx).toFixed(2) + 'px';
+            link.style.setProperty('--catl-cell', (c * cellPx).toFixed(2) + 'px');
+            const showCaret = phase === 'grow' || phase === 'blink-on' || phase === 'typing' || phase === 'done';
+            caret.style.opacity = showCaret ? '1' : '0';
+        }
+
+        function reset() {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+            W = 0;
+            phase = 'idle';
+            typed.textContent = '';
+            typer.style.width = '';
+            link.style.removeProperty('--catl-cell');
+            caret.style.opacity = '';
+            link.classList.remove('is-active');
+        }
+
+        function tick(now) {
+            rafId = 0;
+            if (!mq.matches) { reset(); return; }
+            const t = now - phaseStart;
+
+            if (phase === 'grow') {
+                // 光标出现：占位 0 → 1ch，ease-out，把 ", Ningde" 平滑推开一格
+                const p = Math.min(1, t / GROW_MS);
+                const e = 1 - Math.pow(1 - p, 3);
+                W = Wstart + (1 - Wstart) * e;
+                if (p >= 1) { W = 1; phase = 'blink-off'; phaseStart = now; }
+            } else if (phase === 'blink-off') {
+                // 闪烁一次：灭
+                if (t >= BLINK_OFF_MS) { phase = 'blink-on'; phaseStart = now; }
+            } else if (phase === 'blink-on') {
+                // 闪烁一次：亮 → 亮起后立即开始打字
+                if (t >= BLINK_ON_MS) {
+                    phase = 'typing';
+                    phaseStart = now;
+                    Wstart = W;
+                    typingMs = Math.max(120, TYPE_MS * (N + 1 - Wstart) / N);
+                }
+            } else if (phase === 'typing') {
+                // 逐字打字：占位从 1ch 线性长到 (N+1)ch（末尾留一格给光标）
+                const p = Math.min(1, t / typingMs);
+                W = Wstart + (N + 1 - Wstart) * p;
+                if (p >= 1) { W = N + 1; phase = 'done'; }
+            } else if (phase === 'out') {
+                // 反向收回：占位线性回落到 0，字符按格逐个消失
+                const p = Math.min(1, t / outMs);
+                W = Wstart * (1 - p);
+                if (p >= 1) {
+                    W = 0;
+                    render();
+                    reset();
+                    return;
+                }
+            } else {
+                return;
+            }
+
+            render();
+            if (phase !== 'done') rafId = requestAnimationFrame(tick);
+        }
+
+        function onEnter() {
+            if (!mq.matches) return;
+            const now = performance.now();
+            link.classList.add('is-active');
+            measureCell();
+            if (W >= N + 1) {
+                // 已经完整打出（或收回途中还来不及变化）：只把光标亮回来
+                phase = 'done';
+                render();
+                return;
+            }
+            if (phase === 'grow' || phase === 'blink-off' || phase === 'blink-on' || phase === 'typing') return;
+            // idle 或收回途中（out）：从当前 W 继续正向
+            if (W < 1) {
+                phase = 'grow';
+                Wstart = W;
+            } else {
+                phase = 'blink-off';
+            }
+            phaseStart = now;
+            render();
+            if (!rafId) rafId = requestAnimationFrame(tick);
+        }
+
+        function onLeave() {
+            if (phase === 'idle' || phase === 'out') return;
+            const now = performance.now();
+            Wstart = W;
+            phase = 'out';
+            phaseStart = now;
+            outMs = Math.max(120, RETRACT_MS * (W / (N + 1)));
+            caret.style.opacity = '0';
+            if (!rafId) rafId = requestAnimationFrame(tick);
+        }
+
+        link.addEventListener('mouseenter', onEnter);
+        link.addEventListener('mouseleave', onLeave);
+
+        const onMqChange = function () { if (!mq.matches) reset(); };
+        if (mq.addEventListener) mq.addEventListener('change', onMqChange);
+        else if (mq.addListener) mq.addListener(onMqChange);
+
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(function () {
+                if (phase !== 'idle') { measureCell(); render(); }
+            });
+        }
     }
 
     // Collapsible railway news — show the first 4 items with a gradient fade,

@@ -4,15 +4,21 @@
 
 
 
-Master's graduate in chemistry, research on zinc-halogen battery for energy storage.  
+Master's degree in chemistry, with research on zinc-halogen batteries for energy storage.  
 
 
 
-Email: <a href="mailto:nobeen@mail.ustc.edu.cn" style="color: #3EE07F; font-weight: 500; text-decoration: none;">nobeen@mail.ustc.edu.cn</a>
+Email: <a href="mailto:nobeen@mail.ustc.edu.cn" style="color: #3EE07F; font-weight: 300; text-decoration: none;">nobeen@mail.ustc.edu.cn</a>
 
 
-M.S.,   Energy Chem,          Univ Sci Tech China,    2022—2025\
-B.E.,   Polymer Sci & Eng,    Univ Sci Tech China,    2018—2022
+<p class="home-timeline">
+<span class="home-date">2026 — now</span> <span class="home-desc">Electrolyte R&amp;D Engineer, <a id="home-catl-link" class="catl-link" href="https://www.catl.com/en" style="color: #3EE07F; text-decoration: none; font-weight: 400;">CATL<span class="catl-typer" aria-hidden="true"><span class="catl-typed"></span><span class="catl-caret"></span></span></a>, Ningde</span>
+<span class="home-date">2022 — 2025</span> <span class="home-desc">M.S. in Energy Chemistry, <a href="https://en.ustc.edu.cn/index.htm" style="color: #3EE07F; text-decoration: none; font-weight: 400;">University of Science and Technology of China</a>, Hefei</span>
+<span class="home-date">2018 — 2022</span> <span class="home-desc">B.E. in Polymer Science &amp; Engineering, <a href="https://en.ustc.edu.cn/index.htm" style="color: #3EE07F; text-decoration: none; font-weight: 400;">University of Science and Technology of China</a>, Hefei</span>
+</p>
+
+
+
 
 
 #

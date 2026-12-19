@@ -602,15 +602,118 @@ body {
 
 /* Top section (home) — one size smaller type, a touch more tracking */
 .home-section-with-video-bg #home-md {
+    /* 首页 6 行介绍文字：JetBrains Mono 等宽字体（代码感），带完整等宽回退栈 */
+    font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
     font-size: 1rem;
     font-weight: 200;
     letter-spacing: 0.04em;
 }
 
 .home-section-with-video-bg #home-md h4 {
+    font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
     font-size: calc(1rem + 0.25vw);
     font-weight: 300;
     letter-spacing: 0.05em;
+}
+
+/* Home 时间线（2026 — now / 2022 — 2025 / 2018 — 2022）
+   —— 两列网格：日期列宽度取最长日期（max-content），右侧经历/学历文字作为第二列
+   从同一条左边界起排；列间距 1.75ch 比原来的单空格略大。 */
+.home-section-with-video-bg #home-md > p.home-timeline {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 1.75ch;
+    row-gap: 0;
+    align-items: baseline;
+}
+
+/* 日期不拆行；"2026 — now" 比 "2022 — 2025" 短一个字符，由日期列宽补齐 */
+.home-timeline .home-date {
+    white-space: nowrap;
+}
+
+/* 第二列：Electrolyte / M.S. / B.E. 起始列一致，折行后的续行也保持在这一列 */
+.home-timeline .home-desc {
+    min-width: 0;
+    text-align: left;
+}
+
+/* 窄屏（<576px）：两列会把右侧文字挤成很窄的一条，改为单列堆叠——
+   日期单独一行、描述在下一行占满整宽；三条描述仍从同一左边界开始 */
+@media (max-width: 575.98px) {
+    .home-section-with-video-bg #home-md > p.home-timeline {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .home-timeline .home-date:not(:first-child) {
+        margin-top: 0.45em;
+    }
+}
+
+/* ------------------------------------------------------------------
+   首页时间线里 CATL 链接的「终端打字」hover 动效
+   · 结构：CATL + .catl-typer（inline-block 占位块，宽度由 JS 逐帧写入，
+     单位是「字符格」），新增文字在占位块内以正常流排布；
+     占位宽度连续增长 → 后面的「, Ningde」被平滑、连续地向右推，
+     而不是每打一个字跳一格。
+   · 熄灭态（.is-active 未加上，含窄屏/无 hover/脚本未运行时）：占位块
+     display:none，宽度恒为 0，整行与改动前完全一致，不占位。
+   · .catl-caret 是绝对定位的白色终端方块光标，落在当前待输入的第
+     count 个字符格里（--catl-cell 由 JS 写入，单位 px），不参与布局。
+   · 字号/字重/颜色/字体/字距全部继承自同一个 <a class="catl-link">，与
+     「CATL」四个字母完全一致，所以新增文字和 CATL 一样可点击跳转。
+   ------------------------------------------------------------------ */
+.catl-link {
+    /* 让 “CATL + 正在打出的后缀” 作为一个整体换行，避免折行处以逗号开头 */
+    white-space: nowrap;
+}
+
+.catl-typer {
+    display: none;
+    position: relative;
+    vertical-align: baseline;
+    width: 0;
+    white-space: pre;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.catl-link.is-active .catl-typer {
+    display: inline-block;
+}
+
+/* 零宽撑杆：保证占位块在还没有任何可见字符时也拥有与正文一致的行高与基线 */
+.catl-typer::after {
+    content: "\200B";
+    letter-spacing: 0;
+}
+
+.catl-typed {
+    white-space: pre;
+}
+
+.catl-caret {
+    position: absolute;
+    left: calc(var(--catl-cell, 0px) + 0.2ch);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 0.6ch;
+    height: 1.05em;
+    background: #ffffff;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* 窄屏模式（<992px，与导航折叠断点一致）：禁用动效——不显示占位块与光标，
+   JS 也不会在窄屏/触屏上绑定 mouseenter。 */
+@media (max-width: 991.98px) {
+    .catl-link .catl-typer {
+        display: none !important;
+    }
+
+    .catl-link .catl-caret {
+        display: none;
+    }
 }
 
 [data-theme="dark"] .photo-container {
@@ -873,6 +976,33 @@ section .main-body h4 {
     font-weight: 400;
     vertical-align: 0.15em;
     letter-spacing: 0.04em;
+    /* 不在连字符处折断（如 CC BY-NC）；一行放不下时整块换到下一行 */
+    display: inline-block;
+    white-space: nowrap;
+}
+
+/* 五个区块标题：Publications / Gallery（h2）与 Scientific Visualization / Railway Photo / Pot Plants（h3）
+   —— 字体换成与 Home 介绍文字相同的等宽字体栈（JetBrains Mono），并显示为全大写。
+   字号、颜色、字重、字距都沿用各自原有的规则（h2 2rem / h3 1.3rem，颜色仍由主题规则决定）。
+   用 !important 是为了覆盖 `section header h2` 上的 `font-family: var(--font-display) !important`。 */
+#publications-subtitle,
+#gallery-subtitle,
+.gallery-section h3 {
+    font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace !important;
+    text-transform: uppercase;
+}
+
+/* 标题前的计数序号 “01 — ” 也跟随标题使用同一套等宽字体（字号 0.85rem 与强调色不变） */
+.gallery-section h3::before {
+    font-family: "JetBrains Mono", "Fira Code", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+/* 窄屏下等宽大写的 “RAILWAY PHOTO” 变宽，CC BY-NC 放不下时会整块换到标题下一行：
+   去掉左外边距让它与标题左对齐（标题与标签之间仍有空格分隔） */
+@media (max-width: 430px) {
+    .gallery-section h3 .subtitle {
+        margin-left: 0;
+    }
 }
 
 /* Increase spacing between sci viz gallery and next section */
@@ -1300,6 +1430,18 @@ footer.bg-bottom {
     .sciviz-links {
         grid-template-columns: 1fr;
     }
+}
+
+/* ===== Publications 强调色 =====
+   Publications 区块内的强调色统一为 #3EE07F，替换主题的蓝色强调色
+   （--accent-color #5FA8FF / hover --accent-hover #8CC4FF）。
+   只在 #publications 上局部覆盖这两个变量：
+   · #publications-md a（Google Scholar 及卡片内的 [Paper] 链接）普通态读 --accent-color；
+   · 同一批链接的 :hover 读 --accent-hover；
+   站点其它区块仍继承 :root / [data-theme="dark"] 的蓝色强调色，不受影响。 */
+#publications {
+    --accent-color: #3EE07F;
+    --accent-hover: #3EE07F;
 }
 
 /* Hover effect for publications links */
